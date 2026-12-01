@@ -32,6 +32,7 @@ import type {
   GeoLibreControlPanelId,
   GeoLibreMeasureOptions,
   GeoLibreMinimapOptions,
+  GeoLibrePMTilesLayerOptions,
   GeoLibreDeckGL,
   GeoLibreDownloadFolder,
   GeoLibreEditSessionChange,
@@ -88,6 +89,7 @@ import { createPluginMapCrsApi } from "./plugin-map-crs";
 import { createPluginHttpSend, createPluginNativeFetch } from "./plugin-native-fetch";
 import { authorizeInPopup, getPluginOAuthRedirectUri } from "./plugin-oauth";
 import { openProjectFromUrlForPlugin } from "./plugin-open-project";
+import { addPluginPMTilesLayer } from "./plugin-pmtiles-layer";
 import { addPluginPointCloudLayer } from "./plugin-point-cloud-layer";
 import {
   clearLayerRequestHeaders,
@@ -406,6 +408,8 @@ export function createAppAPI(
       ),
     addVectorTileLayer: (name: string, url: string, options: GeoLibreVectorTileLayerOptions) =>
       addPluginVectorTileLayer(name, url, options),
+    addPMTilesLayer: (name: string, url: string, options?: GeoLibrePMTilesLayerOptions) =>
+      addPluginPMTilesLayer(name, url, options),
     setLayerRequestHeaders: (layerId: string, headers: Record<string, string> | null) =>
       setPluginLayerRequestHeaders(layerId, headers),
     setUrlRequestHeaders: (urlPrefix: string, headers: Record<string, string> | null) =>

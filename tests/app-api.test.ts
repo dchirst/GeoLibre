@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { tool } from "@strands-agents/sdk";
+import { TileType } from "pmtiles";
 import { z } from "zod";
 import {
   getExternalNativePaintBridge,
@@ -10,6 +13,7 @@ import {
   useAppStore,
 } from "@geolibre/core";
 import type { MapEngine } from "@geolibre/map";
+import { createPMTilesStoreLayer, remotePMTilesArchive } from "@geolibre/map/pmtiles-layer";
 import { tileRequestHeadersFor } from "@geolibre/map/tile-request-headers";
 import { createAppAPI, type AppApiHost } from "../apps/geolibre-desktop/src/lib/app-api";
 import { GEOMETRY_EDIT_QUEUE_WAIT_MS } from "../apps/geolibre-desktop/src/lib/geometry-edit-session";
@@ -1547,6 +1551,195 @@ describe("plugin app API layers", () => {
       mapboxDefault,
       "mapbox://styles/example/style",
     ]);
+  });
+});
+
+describe("plugin app API PMTiles layers", () => {
+  // A z0-4 raster archive (see tests/pmtiles-extract.test.ts).
+  const raster = new Uint8Array(
+    readFileSync(fileURLToPath(new URL("./fixtures/mini.pmtiles", import.meta.url))),
+  );
+  const archiveUrl = "https://tiles.example.org/archives/boundary.pmtiles";
+  let requests: Array<{ url: string; headers: Headers }> = [];
+
+  /** The raster fixture relabelled as vector tiles, its metadata listing `vectorLayers`. */
+  function vectorArchive(vectorLayers?: string[]): Uint8Array {
+    const metadata = gzipSync(
+      JSON.stringify(vectorLayers ? { vector_layers: vectorLayers.map((id) => ({ id })) } : {}),
+    );
+    const bytes = new Uint8Array(raster.length + metadata.length);
+    bytes.set(raster);
+    bytes.set(metadata, raster.length);
+    const header = new DataView(bytes.buffer);
+    header.setBigUint64(24, BigInt(raster.length), true);
+    header.setBigUint64(32, BigInt(metadata.length), true);
+    header.setUint8(99, TileType.Mvt);
+    return bytes;
+  }
+
+  /** Serve `bytes` at every URL with Range semantics, or 401 without `required` headers. */
+  function serve(bytes: Uint8Array, required: Record<string, string> = {}): void {
+    mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      requests.push({ url: String(input), headers });
+      if (Object.entries(required).some(([name, value]) => headers.get(name) !== value)) {
+        return new Response(null, { status: 401 });
+      }
+      const [, start, end] = /bytes=(\d+)-(\d+)/.exec(headers.get("range") ?? "") ?? [];
+      const last = Math.min(Number(end), bytes.length - 1);
+      return new Response(bytes.slice(Number(start), last + 1), {
+        status: 206,
+        headers: { "content-range": `bytes ${start}-${last}/${bytes.length}` },
+      });
+    });
+  }
+
+  beforeEach(() => {
+    useAppStore.getState().newProject({ name: "App API PMTiles" });
+    requests = [];
+  });
+  afterEach(() => mock.restoreAll());
+
+  it("adds a vector archive as one layer drawing its source layers", async () => {
+    serve(vectorArchive(["parcels", "roads"]));
+    const api = createAppAPI(undefined, fakeHost().host);
+    const below = api.addGeoJsonLayer("Below", { type: "FeatureCollection", features: [] });
+
+    const all = await api.addPMTilesLayer("Boundary", archiveUrl, {
+      opacity: 0.5,
+      visible: false,
+      beforeLayerId: below,
+      metadata: { publisher: "Example", sourceKind: "plugin-vector-tiles", nativeLayerIds: [] },
+    });
+    const roads = await api.addPMTilesLayer("Roads", `pmtiles://${archiveUrl}`, {
+      sourceLayers: ["roads"],
+    });
+
+    const layers = useAppStore.getState().layers;
+    assert.deepEqual(
+      layers.map((item) => item.id),
+      [all, below, roads],
+    );
+    const layer = layers.find((item) => item.id === all);
+    assert.equal(layer?.type, "pmtiles");
+    assert.equal(layer?.source.url, `pmtiles://${archiveUrl}`);
+    assert.equal(layer?.source.tileType, "vector");
+    assert.deepEqual(layer?.source.sourceLayers, ["parcels", "roads"]);
+    assert.equal(layer?.source.minzoom, 0);
+    assert.equal(layer?.source.maxzoom, 4);
+    assert.equal((layer?.source.bounds as number[] | undefined)?.length, 4);
+    assert.deepEqual(layer?.metadata.bounds, layer?.source.bounds);
+    assert.equal(layer?.opacity, 0.5);
+    assert.equal(layer?.visible, false);
+    assert.equal(layer?.metadata.publisher, "Example");
+    assert.equal(layer?.metadata.sourceKind, "pmtiles-url", "GeoLibre's keys win");
+    assert.ok((layer?.metadata.nativeLayerIds as string[]).length > 0);
+    const roadsLayer = layers.find((item) => item.id === roads);
+    assert.deepEqual(roadsLayer?.source.sourceLayers, ["roads"]);
+    assert.equal(roadsLayer?.source.url, `pmtiles://${archiveUrl}`, "one prefix, not two");
+  });
+
+  it("adds a raster archive", async () => {
+    serve(raster);
+    const api = createAppAPI(undefined, fakeHost().host);
+    const id = await api.addPMTilesLayer("Imagery", archiveUrl);
+    const layer = useAppStore.getState().layers.find((item) => item.id === id);
+    assert.equal(layer?.source.tileType, "raster");
+    assert.equal(layer?.source.type, "raster");
+    assert.deepEqual(layer?.source.sourceLayers, []);
+  });
+
+  it("rejects an archive it could not draw", async () => {
+    const api = createAppAPI(undefined, fakeHost().host);
+    serve(raster);
+    await assert.rejects(api.addPMTilesLayer("Imagery", "file:///boundary.pmtiles"), /url must be/);
+    await assert.rejects(api.addPMTilesLayer("Imagery", "boundary.pmtiles"), /url must be/);
+    for (const name of ["", "  ", 7 as unknown as string]) {
+      await assert.rejects(api.addPMTilesLayer(name, archiveUrl), /name must be/);
+    }
+    await assert.rejects(api.addPMTilesLayer("Imagery", archiveUrl, { opacity: 2 }), /opacity/);
+    await assert.rejects(
+      api.addPMTilesLayer("Imagery", archiveUrl, { sourceLayers: ["a"] }),
+      /for a vector archive/,
+    );
+    mock.restoreAll();
+    serve(vectorArchive(["parcels"]));
+    await assert.rejects(
+      api.addPMTilesLayer("Parcels", archiveUrl, { sourceLayers: ["parcels", ""] }),
+      /sourceLayers/,
+    );
+    await assert.rejects(
+      api.addPMTilesLayer("Parcels", archiveUrl, { sourceLayers: ["roads"] }),
+      /no source layer "roads"/,
+    );
+    mock.restoreAll();
+    serve(vectorArchive());
+    await assert.rejects(api.addPMTilesLayer("Parcels", archiveUrl), /lists no source layers/);
+    mock.restoreAll();
+    serve(raster, { Authorization: "Bearer token" });
+    await assert.rejects(api.addPMTilesLayer("Imagery", archiveUrl), /401/);
+    assert.deepEqual(api.getLayers(), []);
+  });
+
+  it("sends a layer's request headers with every read of its archive, for the session only", async () => {
+    serve(vectorArchive(["parcels"]), { "X-XSRF-TOKEN": "first" });
+    const api = createAppAPI(undefined, fakeHost().host);
+    const id = await api.addPMTilesLayer("Boundary", archiveUrl, {
+      headers: { "X-XSRF-TOKEN": "first" },
+    });
+    assert.ok(requests.length > 0);
+    assert.ok(requests.every(({ headers }) => headers.get("x-xsrf-token") === "first"));
+    assert.equal(
+      JSON.stringify(useAppStore.getState().layers).includes("first"),
+      false,
+      "headers never reach the store or a saved project",
+    );
+
+    // The renderers read through the shared archive, built like this.
+    const archive = remotePMTilesArchive(archiveUrl);
+    await archive.getHeader();
+    assert.equal(requests.at(-1)?.headers.get("x-xsrf-token"), "first");
+    assert.equal(requests.at(-1)?.url, archiveUrl);
+
+    // A token refresh reaches the next read without reloading the layer.
+    mock.restoreAll();
+    serve(vectorArchive(["parcels"]), { "X-XSRF-TOKEN": "second" });
+    assert.equal(api.setLayerRequestHeaders(id, { "X-XSRF-TOKEN": "second" }), true);
+    await archive.getMetadata();
+    assert.equal(requests.at(-1)?.headers.get("x-xsrf-token"), "second");
+
+    api.removeLayer(id);
+    assert.equal(tileRequestHeadersFor(archiveUrl), undefined);
+  });
+
+  it("reads an archive again once the headers it was missing are set", async () => {
+    serve(raster, { Authorization: "Bearer token" });
+    const archive = remotePMTilesArchive(archiveUrl);
+    // As for a reopened project: the archive is read before the plugin sets its headers.
+    await assert.rejects(archive.getHeader(), /401/);
+
+    const api = createAppAPI(undefined, fakeHost().host);
+    api.setUrlRequestHeaders("https://tiles.example.org/archives/", {
+      Authorization: "Bearer token",
+    });
+    try {
+      assert.equal((await archive.getHeader()).maxZoom, 4);
+    } finally {
+      api.setUrlRequestHeaders("https://tiles.example.org/archives/", null);
+    }
+  });
+
+  it("sends no headers for an archive without a server", () => {
+    const api = createAppAPI(undefined, fakeHost().host);
+    const layer = createPMTilesStoreLayer({
+      id: "extract",
+      name: "Extract",
+      url: "pmtiles://extract.pmtiles",
+      tileType: "raster",
+      sourceLayers: [],
+    });
+    useAppStore.getState().addLayer(layer);
+    assert.equal(api.setLayerRequestHeaders(layer.id, { Authorization: "Bearer token" }), false);
   });
 });
 

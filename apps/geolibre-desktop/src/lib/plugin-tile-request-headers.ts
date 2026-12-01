@@ -1,4 +1,5 @@
 import { useAppStore, type GeoLibreLayer } from "@geolibre/core";
+import { PMTILES_PROTOCOL } from "@geolibre/map/pmtiles-layer";
 import {
   clearTileRequestHeaders,
   isScopedTileUrlPrefix,
@@ -8,6 +9,7 @@ import {
 
 const LAYER_KEY_PREFIX = "plugin-layer:";
 const URL_KEY_PREFIX = "plugin-url:";
+const PMTILES_URL_PREFIX = `${PMTILES_PROTOCOL}://`;
 // RFC 9110 token characters.
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_BREAK = /[\r\n\0]/;
@@ -94,17 +96,22 @@ export function validateRequestHeaders(method: string, headers: unknown): Record
 }
 
 /**
- * The URL prefixes a tile layer's requests start with: its tile templates and
- * its TileJSON URL.
+ * The URL prefixes a tile layer's requests start with: its tile templates, its
+ * TileJSON URL, or the URL its PMTiles archive is read from.
  *
  * @param layer - A store layer.
  * @returns The prefixes, empty when the layer has no tile endpoint.
  */
 export function layerTileUrlPrefixes(layer: Pick<GeoLibreLayer, "source">): string[] {
   const tiles = Array.isArray(layer.source.tiles) ? layer.source.tiles : [];
-  const urls = [...tiles, layer.source.url].filter(
-    (url): url is string => typeof url === "string" && url.length > 0,
-  );
+  const urls = [...tiles, layer.source.url]
+    .filter((url): url is string => typeof url === "string" && url.length > 0)
+    .flatMap((url) => {
+      if (!url.startsWith(PMTILES_URL_PREFIX)) return [url];
+      // An archive in memory or on disk is read without a server to send headers to.
+      const archiveUrl = url.slice(PMTILES_URL_PREFIX.length);
+      return /^https?:\/\//i.test(archiveUrl) ? [archiveUrl] : [];
+    });
   return [...new Set(urls.map(tileUrlPrefix))];
 }
 
