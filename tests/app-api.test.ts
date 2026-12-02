@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { tool } from "@strands-agents/sdk";
 import { z } from "zod";
 import {
+  DEFAULT_PROJECT_NAME,
   getExternalNativePaintBridge,
   registerS3UrlSigner,
   unsignedSourceUrl,
@@ -938,6 +939,26 @@ describe("plugin app API point clouds", () => {
     // The module may not load under node (it expects a browser); only the
     // memoization is under test here.
     await first.catch(() => undefined);
+  });
+});
+
+describe("plugin app API project name", () => {
+  beforeEach(() => {
+    useAppStore.getState().newProject({ name: DEFAULT_PROJECT_NAME });
+    useAppStore.getState().markSaved();
+  });
+
+  it("reads an untitled project's canonical default name", () => {
+    const api = createAppAPI(undefined, fakeHost().host);
+    assert.equal(api.getProjectName(), DEFAULT_PROJECT_NAME);
+  });
+
+  it("renames the project as the toolbar's name field does, leaving it unsaved", () => {
+    const api = createAppAPI(undefined, fakeHost().host);
+    api.setProjectName("Kasigau Corridor");
+    assert.equal(useAppStore.getState().projectName, "Kasigau Corridor");
+    assert.equal(api.getProjectName(), "Kasigau Corridor");
+    assert.equal(useAppStore.getState().isDirty, true);
   });
 });
 

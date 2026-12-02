@@ -576,6 +576,8 @@ export function createAppAPI(
         }
       }),
     getLayers: () => useAppStore.getState().layers.map((layer) => layer.id),
+    getProjectName: () => useAppStore.getState().projectName,
+    setProjectName: (name: string) => useAppStore.getState().setProjectName(name),
     onLayersChanged: (callback: (layerIds: string[]) => void) =>
       useAppStore.subscribe((state, prev) => {
         const layerIds = state.layers.map((layer) => layer.id);

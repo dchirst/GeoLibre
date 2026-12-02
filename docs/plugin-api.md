@@ -145,6 +145,9 @@ export interface GeoLibreAppAPI {
   updateGeoJsonLayer?: (layerId: string, data: FeatureCollection) => boolean;
   removeLayer?: (layerId: string) => void;
   listLayers?: () => GeoLibreLayerSummary[];
+  // Read or change the project's name. See "The project's name".
+  getProjectName?: () => string;
+  setProjectName?: (name: string) => void;
   getLayerFeatures?: (layerId: string) => Feature<Geometry | null>[];
   // Dress a layer with an SLD, QML or Mapbox GL style. See "Layer styles".
   importLayerStyle?: (
@@ -893,6 +896,19 @@ if (!(await app.startEditSession?.(myLayerId))) {
 
 All three are optional, so call them with optional chaining for older hosts.
 
+
+## The project's name
+
+`getProjectName` returns the project's name, and `setProjectName` renames it
+the way typing in the toolbar's name field does: the toolbar shows the new
+name, it is saved with the project, and the project counts as unsaved. An
+untitled project carries the canonical English `DEFAULT_PROJECT_NAME`
+("Untitled Project") whatever the UI language, so a plugin that names the
+project after what it opened can leave a name somebody chose alone:
+
+```typescript
+if (app.getProjectName?.() === "Untitled Project") app.setProjectName?.("Kasigau Corridor");
+```
 
 ## Updating and removing layers
 

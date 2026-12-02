@@ -1010,6 +1010,17 @@ export interface GeoLibreAppAPI {
   /** Current layer ids in the project, in their current order. */
   getLayers?: () => string[];
   /**
+   * The project's name. An untitled project carries the canonical English
+   * `DEFAULT_PROJECT_NAME` ("Untitled Project") whatever the UI
+   * language, so a plugin can tell it from a name somebody chose.
+   */
+  getProjectName?: () => string;
+  /**
+   * Rename the project, as typing in the toolbar's name field does: the new
+   * name shows in the toolbar, is saved with the project, and marks it unsaved.
+   */
+  setProjectName?: (name: string) => void;
+  /**
    * Subscribe to the project's layer ids, mirroring {@link onBasemapChange}
    * for layers. `callback` fires whenever a layer is added, removed, or
    * reordered anywhere in the app — including the user removing one from the
