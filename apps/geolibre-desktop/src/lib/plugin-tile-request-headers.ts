@@ -1,5 +1,6 @@
 import { useAppStore, type GeoLibreLayer } from "@geolibre/core";
-import { PMTILES_PROTOCOL } from "@geolibre/map/pmtiles-layer";
+import { stripPMTilesProtocol } from "@geolibre/map/pmtiles-layer";
+import { isHttpUrl } from "./file-io/paths";
 import {
   clearTileRequestHeaders,
   isScopedTileUrlPrefix,
@@ -9,7 +10,6 @@ import {
 
 const LAYER_KEY_PREFIX = "plugin-layer:";
 const URL_KEY_PREFIX = "plugin-url:";
-const PMTILES_URL_PREFIX = `${PMTILES_PROTOCOL}://`;
 // RFC 9110 token characters.
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_BREAK = /[\r\n\0]/;
@@ -107,10 +107,9 @@ export function layerTileUrlPrefixes(layer: Pick<GeoLibreLayer, "source">): stri
   const urls = [...tiles, layer.source.url]
     .filter((url): url is string => typeof url === "string" && url.length > 0)
     .flatMap((url) => {
-      if (!url.startsWith(PMTILES_URL_PREFIX)) return [url];
+      const archiveUrl = stripPMTilesProtocol(url);
       // An archive in memory or on disk is read without a server to send headers to.
-      const archiveUrl = url.slice(PMTILES_URL_PREFIX.length);
-      return /^https?:\/\//i.test(archiveUrl) ? [archiveUrl] : [];
+      return archiveUrl === url || isHttpUrl(archiveUrl) ? [archiveUrl] : [];
     });
   return [...new Set(urls.map(tileUrlPrefix))];
 }

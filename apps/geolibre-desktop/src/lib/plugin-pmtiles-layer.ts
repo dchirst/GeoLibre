@@ -1,9 +1,9 @@
 import { useAppStore } from "@geolibre/core";
 import {
   createPMTilesStoreLayer,
-  PMTILES_PROTOCOL,
   pmtilesVectorLayerId,
   readRemotePMTilesInfo,
+  stripPMTilesProtocol,
   withPMTilesArchiveExtent,
 } from "@geolibre/map/pmtiles-layer";
 import type { GeoLibrePMTilesLayerOptions } from "@geolibre/plugins";
@@ -30,15 +30,11 @@ const METHOD = "addPMTilesLayer";
  * @returns The URL without the prefix, normalized as Add Data stores it.
  */
 function validateUrl(value: unknown): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
-  const url = trimmed.startsWith(`${PMTILES_PROTOCOL}://`)
-    ? trimmed.slice(`${PMTILES_PROTOCOL}://`.length)
-    : trimmed;
   let parsed: URL | undefined;
   try {
-    parsed = new URL(url);
+    parsed = new URL(stripPMTilesProtocol(typeof value === "string" ? value.trim() : ""));
   } catch {
-    parsed = undefined;
+    // Not a URL; rejected below.
   }
   if (parsed?.protocol !== "http:" && parsed?.protocol !== "https:") {
     throw new Error(`${METHOD}: url must be an absolute HTTP(S) URL of a PMTiles archive.`);
@@ -99,15 +95,12 @@ export async function addPluginPMTilesLayer(
   if (useAppStore.getState().projectGeneration !== projectGeneration) {
     throw new Error(`${METHOD}: the project changed while the layer was loading.`);
   }
-  let sourceLayers: string[] = [];
-  if (info.tileType === "raster") {
-    if (requested) {
-      throw new Error(
-        `${METHOD}: options.sourceLayers is for a vector archive; this one is raster.`,
-      );
-    }
-  } else {
-    sourceLayers = requested ?? [...new Set(info.sourceLayers)];
+  if (info.tileType === "raster" && requested) {
+    throw new Error(`${METHOD}: options.sourceLayers is for a vector archive; this one is raster.`);
+  }
+  const sourceLayers =
+    info.tileType === "raster" ? [] : (requested ?? [...new Set(info.sourceLayers)]);
+  if (info.tileType !== "raster") {
     if (sourceLayers.length === 0) {
       throw new Error(
         `${METHOD}: the archive's metadata lists no source layers or couldn't be read; name them in options.sourceLayers.`,
@@ -129,7 +122,7 @@ export async function addPluginPMTilesLayer(
     // An archive without metadata can't be checked, so its names are taken as given.
     const missing =
       info.sourceLayers.length > 0
-        ? sourceLayers.find((sourceLayer) => !info.sourceLayers.includes(sourceLayer))
+        ? requested?.find((sourceLayer) => !info.sourceLayers.includes(sourceLayer))
         : undefined;
     if (missing !== undefined) {
       throw new Error(`${METHOD}: the archive has no source layer "${missing}".`);
@@ -142,7 +135,7 @@ export async function addPluginPMTilesLayer(
       name,
       url: archiveUrl,
       tileType: info.tileType,
-      ...(info.encoding ? { encoding: info.encoding } : {}),
+      encoding: info.encoding,
       sourceLayers,
       visible,
       opacity,

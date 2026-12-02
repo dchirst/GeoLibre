@@ -13,6 +13,7 @@ import {
 import {
   FetchSource,
   FileSource,
+  type Entry,
   type Header,
   PMTiles,
   type RangeResponse,
@@ -24,6 +25,13 @@ import { tileRequestHeadersFor } from "./tile-request-headers";
 import { encodeVectorTileLayerPart } from "./vector-tile-layer-ids";
 
 export const PMTILES_PROTOCOL = "pmtiles";
+
+/** The archive URL behind a `pmtiles://` one; any other URL comes back as it is. */
+export function stripPMTilesProtocol(url: string): string {
+  return url.startsWith(`${PMTILES_PROTOCOL}://`)
+    ? url.slice(`${PMTILES_PROTOCOL}://`.length)
+    : url;
+}
 
 export function normalizePMTilesUrl(url: string): string {
   return url.startsWith(`${PMTILES_PROTOCOL}://`) ? url : `${PMTILES_PROTOCOL}://${url}`;
@@ -417,7 +425,7 @@ class RetryingCache extends SharedPromiseCache {
     length: number,
     header: Header,
     signal?: AbortSignal,
-  ): ReturnType<SharedPromiseCache["getDirectory"]> {
+  ): Promise<Entry[]> {
     return this.forgetFailure(super.getDirectory(source, offset, length, header, signal));
   }
 
