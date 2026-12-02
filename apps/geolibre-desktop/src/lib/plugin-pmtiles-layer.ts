@@ -108,16 +108,12 @@ export async function addPluginPMTilesLayer(
     }
     // Two names can encode to one style layer id (`a/b` and `a_2Fb`), and one
     // layer can only draw one of them; Add Data splits them apart instead.
-    const drawnUnder = new Map<string, string>();
-    for (const sourceLayer of sourceLayers) {
-      const id = pmtilesVectorLayerId("", sourceLayer, "fill");
-      const other = drawnUnder.get(id);
-      if (other !== undefined) {
-        throw new Error(
-          `${METHOD}: source layers "${other}" and "${sourceLayer}" can't be drawn by one layer; name one of them in options.sourceLayers.`,
-        );
-      }
-      drawnUnder.set(id, sourceLayer);
+    const ids = sourceLayers.map((sourceLayer) => pmtilesVectorLayerId("", sourceLayer, "fill"));
+    const clash = ids.findIndex((id, index) => ids.indexOf(id) !== index);
+    if (clash !== -1) {
+      throw new Error(
+        `${METHOD}: source layers "${sourceLayers[ids.indexOf(ids[clash])]}" and "${sourceLayers[clash]}" can't be drawn by one layer; name one of them in options.sourceLayers.`,
+      );
     }
     // An archive without metadata can't be checked, so its names are taken as given.
     const missing =
