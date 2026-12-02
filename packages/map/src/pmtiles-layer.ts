@@ -423,7 +423,10 @@ class RetryingCache extends SharedPromiseCache {
 
   private forgetFailure<T>(read: Promise<T>): Promise<T> {
     read.catch((error: unknown) => {
-      if (!(error instanceof Error && error.name === "AbortError")) this.cache.clear();
+      if (error instanceof Error && error.name === "AbortError") return;
+      this.cache.clear();
+      // A failed `invalidate` stays in here otherwise, and every later one returns early.
+      this.invalidations.clear();
     });
     return read;
   }

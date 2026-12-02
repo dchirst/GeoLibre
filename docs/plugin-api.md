@@ -1176,7 +1176,7 @@ const layerId = await app.addPMTilesLayer?.(
 if (layerId) app.fitLayer?.(layerId);
 ```
 
-The URL must be absolute HTTP(S); a `pmtiles://` prefix is accepted and dropped. `sourceLayers` defaults to the `vector_layers` in the archive's metadata, and a vector archive whose metadata lists none needs them named. The call rejects when `name` is blank or not a string, the URL is not HTTP(S), the archive can't be read, `sourceLayers` names a layer the metadata doesn't list or is given for a raster archive, `opacity` is outside 0–1, or `metadata` or `headers` is invalid (as for `addVectorTileLayer`). The layer's `metadata.sourceKind` is `"pmtiles-url"`, and the same render-routing keys are dropped from `options.metadata`.
+The URL must be absolute HTTP(S); a `pmtiles://` prefix is accepted and dropped. `sourceLayers` defaults to the `vector_layers` in the archive's metadata, and a vector archive whose metadata lists none needs them named. The call rejects when `name` is blank or not a string, the URL is not HTTP(S), the archive can't be read, `sourceLayers` names a layer the metadata doesn't list or is given for a raster archive, two of the source layers to draw share a style layer id (such as `a/b` and `a_2Fb`, so name only one of them), `opacity` is outside 0–1, `metadata` or `headers` is invalid (as for `addVectorTileLayer`), or another project opens while it reads the archive. The layer's `metadata.sourceKind` is `"pmtiles-url"`, and the same render-routing keys are dropped from `options.metadata`. The ArcGIS renderer draws only MVT archives. It does not draw an MLT archive, though the call adds the layer.
 
 ### Authenticated tile requests
 
@@ -1218,7 +1218,7 @@ map?.addSource("preview", {
 app.setUrlRequestHeaders?.("https://tiles.example.org/preview/", null);
 ```
 
-- Every tile and TileJSON request whose URL starts with the prefix carries the headers, whichever source asks, so set them before adding the source. The prefix follows a layer's rule (a fixed host and the start of a path; a template is cut at its first `{`), and an unscoped one throws.
+- Every tile and TileJSON request whose URL starts with the prefix carries the headers, whichever source asks, so set them before adding the source. So does every read of a remote PMTiles archive under the prefix, on every renderer. The prefix follows a layer's rule (a fixed host and the start of a path; a template is cut at its first `{`), and an unscoped one throws.
 - They belong to the plugin, not to a layer or the project: held in memory, never saved, and sent until the plugin clears them with `null`, so clear them in `deactivate`. Calling it again for the same prefix replaces them, which is how a refreshed token is put in.
 - Where a layer's own headers also match, the longer prefix wins, and on the same prefix the layer's do. The `MapLibre only` and `CORS` notes above apply here too.
 

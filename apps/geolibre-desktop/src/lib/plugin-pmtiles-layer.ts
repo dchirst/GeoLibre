@@ -2,6 +2,7 @@ import { useAppStore } from "@geolibre/core";
 import {
   createPMTilesStoreLayer,
   PMTILES_PROTOCOL,
+  pmtilesVectorLayerId,
   readRemotePMTilesInfo,
   withPMTilesArchiveExtent,
 } from "@geolibre/map/pmtiles-layer";
@@ -26,23 +27,25 @@ const METHOD = "addPMTilesLayer";
  * prefix.
  *
  * @param value - The plugin's URL.
- * @returns The trimmed URL without the prefix.
+ * @returns The URL without the prefix, normalized as Add Data stores it.
  */
 function validateUrl(value: unknown): string {
   const trimmed = typeof value === "string" ? value.trim() : "";
   const url = trimmed.startsWith(`${PMTILES_PROTOCOL}://`)
     ? trimmed.slice(`${PMTILES_PROTOCOL}://`.length)
     : trimmed;
-  let protocol: string | undefined;
+  let parsed: URL | undefined;
   try {
-    protocol = new URL(url).protocol;
+    parsed = new URL(url);
   } catch {
-    protocol = undefined;
+    parsed = undefined;
   }
-  if (protocol !== "http:" && protocol !== "https:") {
+  if (parsed?.protocol !== "http:" && parsed?.protocol !== "https:") {
     throw new Error(`${METHOD}: url must be an absolute HTTP(S) URL of a PMTiles archive.`);
   }
-  return url;
+  // The parser also takes `https:host/a.pmtiles` or a leading space; the raw
+  // spelling would then match no header prefix, and the headers go unsent.
+  return parsed.href;
 }
 
 /**
@@ -84,9 +87,18 @@ export async function addPluginPMTilesLayer(
   const headers =
     requestedHeaders === undefined ? null : validateRequestHeaders(METHOD, requestedHeaders);
 
+  const projectGeneration = useAppStore.getState().projectGeneration;
   // The layer isn't in the store yet to register headers for, so the header
-  // and metadata reads take them directly.
-  const info = await readRemotePMTilesInfo(archiveUrl, undefined, headers ?? undefined);
+  // and metadata reads take them directly. Empty headers mean none of the
+  // plugin's own, so those registered for the URL still apply.
+  const info = await readRemotePMTilesInfo(
+    archiveUrl,
+    undefined,
+    headers && Object.keys(headers).length > 0 ? headers : undefined,
+  );
+  if (useAppStore.getState().projectGeneration !== projectGeneration) {
+    throw new Error(`${METHOD}: the project changed while the layer was loading.`);
+  }
   let sourceLayers: string[] = [];
   if (info.tileType === "raster") {
     if (requested) {
@@ -95,11 +107,24 @@ export async function addPluginPMTilesLayer(
       );
     }
   } else {
-    sourceLayers = requested ?? info.sourceLayers;
+    sourceLayers = requested ?? [...new Set(info.sourceLayers)];
     if (sourceLayers.length === 0) {
       throw new Error(
-        `${METHOD}: the archive's metadata lists no source layers; name them in options.sourceLayers.`,
+        `${METHOD}: the archive's metadata lists no source layers or couldn't be read; name them in options.sourceLayers.`,
       );
+    }
+    // Two names can encode to one style layer id (`a/b` and `a_2Fb`), and one
+    // layer can only draw one of them; Add Data splits them apart instead.
+    const drawnUnder = new Map<string, string>();
+    for (const sourceLayer of sourceLayers) {
+      const id = pmtilesVectorLayerId("", sourceLayer, "fill");
+      const other = drawnUnder.get(id);
+      if (other !== undefined) {
+        throw new Error(
+          `${METHOD}: source layers "${other}" and "${sourceLayer}" can't be drawn by one layer; name one of them in options.sourceLayers.`,
+        );
+      }
+      drawnUnder.set(id, sourceLayer);
     }
     // An archive without metadata can't be checked, so its names are taken as given.
     const missing =

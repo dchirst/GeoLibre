@@ -1741,6 +1741,55 @@ describe("plugin app API PMTiles layers", () => {
     useAppStore.getState().addLayer(layer);
     assert.equal(api.setLayerRequestHeaders(layer.id, { Authorization: "Bearer token" }), false);
   });
+
+  it("registers headers for a URL the parser had to normalize", async () => {
+    serve(raster, { Authorization: "Bearer token" });
+    const api = createAppAPI(undefined, fakeHost().host);
+    const id = await api.addPMTilesLayer(
+      "Imagery",
+      "https:tiles.example.org/archives/boundary.pmtiles",
+      { headers: { Authorization: "Bearer token" } },
+    );
+    const layer = useAppStore.getState().layers.find((item) => item.id === id);
+    assert.equal(layer?.source.url, `pmtiles://${archiveUrl}`);
+    assert.equal(tileRequestHeadersFor(archiveUrl)?.Authorization, "Bearer token");
+    api.removeLayer(id);
+  });
+
+  it("lets empty headers fall back to those registered for the URL", async () => {
+    serve(raster, { Authorization: "Bearer token" });
+    const api = createAppAPI(undefined, fakeHost().host);
+    api.setUrlRequestHeaders("https://tiles.example.org/archives/", {
+      Authorization: "Bearer token",
+    });
+    try {
+      assert.ok(await api.addPMTilesLayer("Imagery", archiveUrl, { headers: {} }));
+    } finally {
+      api.setUrlRequestHeaders("https://tiles.example.org/archives/", null);
+    }
+  });
+
+  it("draws each source layer once, and refuses two that share style layer ids", async () => {
+    serve(vectorArchive(["parcels", "parcels"]));
+    const api = createAppAPI(undefined, fakeHost().host);
+    const id = await api.addPMTilesLayer("Parcels", archiveUrl);
+    const layer = useAppStore.getState().layers.find((item) => item.id === id);
+    assert.deepEqual(layer?.source.sourceLayers, ["parcels"]);
+
+    mock.restoreAll();
+    serve(vectorArchive(["a/b", "a_2Fb"]));
+    await assert.rejects(api.addPMTilesLayer("Both", archiveUrl), /"a\/b" and "a_2Fb"/);
+    assert.ok(await api.addPMTilesLayer("One", archiveUrl, { sourceLayers: ["a/b"] }));
+  });
+
+  it("rejects an archive read that outlived its project", async () => {
+    serve(raster);
+    const api = createAppAPI(undefined, fakeHost().host);
+    const pending = api.addPMTilesLayer("Imagery", archiveUrl);
+    useAppStore.getState().newProject({ name: "Replacement project" });
+    await assert.rejects(pending, /project changed while the layer was loading/);
+    assert.deepEqual(api.getLayers(), []);
+  });
 });
 
 describe("plugin app API map access", () => {
