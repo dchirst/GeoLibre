@@ -1609,7 +1609,12 @@ describe("plugin app API PMTiles layers", () => {
       opacity: 0.5,
       visible: false,
       beforeLayerId: below,
-      metadata: { publisher: "Example", sourceKind: "plugin-vector-tiles", nativeLayerIds: [] },
+      metadata: {
+        publisher: "Example",
+        sourceKind: "plugin-vector-tiles",
+        nativeLayerIds: [],
+        controlArchiveId: "control-archive",
+      },
     });
     const roads = await api.addPMTilesLayer("Roads", `pmtiles://${archiveUrl}`, {
       sourceLayers: ["roads"],
@@ -1634,6 +1639,11 @@ describe("plugin app API PMTiles layers", () => {
     assert.equal(layer?.metadata.publisher, "Example");
     assert.equal(layer?.metadata.sourceKind, "pmtiles-url", "GeoLibre's keys win");
     assert.ok((layer?.metadata.nativeLayerIds as string[]).length > 0);
+    assert.equal(
+      layer?.metadata.controlArchiveId,
+      undefined,
+      "not the PMTiles control's to remove",
+    );
     const roadsLayer = layers.find((item) => item.id === roads);
     assert.deepEqual(roadsLayer?.source.sourceLayers, ["roads"]);
     assert.equal(roadsLayer?.source.url, `pmtiles://${archiveUrl}`, "one prefix, not two");
@@ -1677,7 +1687,10 @@ describe("plugin app API PMTiles layers", () => {
     await assert.rejects(api.addPMTilesLayer("Parcels", archiveUrl), /lists no source layers/);
     mock.restoreAll();
     serve(raster, { Authorization: "Bearer token" });
-    await assert.rejects(api.addPMTilesLayer("Imagery", archiveUrl), /401/);
+    await assert.rejects(
+      api.addPMTilesLayer("Imagery", archiveUrl),
+      /^Error: addPMTilesLayer: .*401/,
+    );
     assert.deepEqual(api.getLayers(), []);
   });
 
@@ -1727,6 +1740,17 @@ describe("plugin app API PMTiles layers", () => {
     } finally {
       api.setUrlRequestHeaders("https://tiles.example.org/archives/", null);
     }
+  });
+
+  it("reads an S3 archive again after a failed read", async () => {
+    // As for a private bucket read before its credentials are entered.
+    serve(raster, { Authorization: "Bearer token" });
+    const archive = remotePMTilesArchive("s3://example-bucket/archives/boundary.pmtiles");
+    await assert.rejects(archive.getHeader(), /403|401/);
+
+    mock.restoreAll();
+    serve(raster);
+    assert.equal((await archive.getHeader()).maxZoom, 4);
   });
 
   it("sends no headers for an archive without a server", () => {

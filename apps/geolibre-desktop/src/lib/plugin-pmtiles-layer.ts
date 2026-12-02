@@ -91,7 +91,12 @@ export async function addPluginPMTilesLayer(
     archiveUrl,
     undefined,
     headers && Object.keys(headers).length > 0 ? headers : undefined,
-  );
+  ).catch((error: unknown) => {
+    throw new Error(
+      `${METHOD}: couldn't read the archive: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  });
   if (useAppStore.getState().projectGeneration !== projectGeneration) {
     throw new Error(`${METHOD}: the project changed while the layer was loading.`);
   }
@@ -138,6 +143,9 @@ export async function addPluginPMTilesLayer(
     }),
     info,
   );
+  const provenance = withoutRenderRouting(metadata);
+  // The PMTiles control claims a layer carrying its archive id and removes it with the archive.
+  delete provenance.controlArchiveId;
   // From here the archive's reads look its headers up by URL, so they have to
   // be in place before the layer reaches the map.
   registerLayerRequestHeaders(METHOD, layer, headers);
@@ -145,7 +153,7 @@ export async function addPluginPMTilesLayer(
     useAppStore
       .getState()
       .addLayer(
-        { ...layer, metadata: { ...withoutRenderRouting(metadata), ...layer.metadata } },
+        { ...layer, metadata: { ...provenance, ...layer.metadata } },
         beforeLayerId ?? null,
       );
   } catch (error) {

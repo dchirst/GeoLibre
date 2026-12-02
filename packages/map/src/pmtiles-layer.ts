@@ -403,16 +403,16 @@ function needsS3Resolution(url: string): boolean {
  * simply minted again.
  */
 export function remotePMTilesArchive(url: string): PMTiles {
-  return needsS3Resolution(url)
-    ? new PMTiles(new S3ResolvedSource(url))
-    : new PMTiles(new RemoteSource(url), new RetryingCache());
+  const source = needsS3Resolution(url) ? new S3ResolvedSource(url) : new RemoteSource(url);
+  return new PMTiles(source, new RetryingCache());
 }
 
 /**
  * The library's cache keeps a failed read for good, so an archive read before its request headers
- * were set (a reopened project, before the plugin that signs its reads is back) or after its token
- * expired would fail for the rest of the session. A failure empties the archive's cache instead,
- * and the next read starts again. An aborted read is the library's to handle: it drops those.
+ * or S3 credentials were set (a reopened project, before the plugin that signs its reads is back)
+ * or after its token expired would fail for the rest of the session. A failure empties the
+ * archive's cache instead, and the next read starts again. An aborted read is the library's to
+ * handle: it drops those.
  */
 class RetryingCache extends SharedPromiseCache {
   override getHeader(source: Source): Promise<Header> {

@@ -924,7 +924,8 @@ export interface GeoLibreAppAPI {
    * template is cut at its first `{`). Headers are held in memory and never
    * saved; they stay until the plugin clears them, so clear them in
    * `deactivate`. Only MapLibre maps send them with tile and TileJSON
-   * requests; PMTiles reads carry them on every renderer. Throws on an
+   * requests; PMTiles reads carry them on every renderer but Mapbox, which
+   * reads a vector archive itself. Throws on an
    * unscoped prefix or an invalid header. Typed optional for
    * forward-compatibility, so call it with optional chaining.
    */
