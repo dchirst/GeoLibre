@@ -233,6 +233,12 @@ export interface GeoLibrePMTilesLayerOptions {
   visible?: boolean;
   /** Initial opacity in [0, 1] (default 1). */
   opacity?: number;
+  /**
+   * Merged over GeoLibre's default style; the outline follows `fillColor`
+   * unless `strokeColor` is set. Saved with the project like a style set in
+   * the Style panel.
+   */
+  style?: Partial<LayerStyle>;
   /** Insert the new layer directly beneath the layer with this id. */
   beforeLayerId?: string;
   /**

@@ -1659,6 +1659,28 @@ describe("plugin app API PMTiles layers", () => {
     assert.deepEqual(layer?.source.sourceLayers, []);
   });
 
+  it("styles the layer from options.style", async () => {
+    serve(vectorArchive(["parcels"]));
+    const api = createAppAPI(undefined, fakeHost().host);
+    const filled = await api.addPMTilesLayer("Filled", archiveUrl, {
+      style: { fillColor: "#0f766e", fillOpacity: 0.2 },
+    });
+    const outlined = await api.addPMTilesLayer("Outlined", archiveUrl, {
+      style: { fillColor: "#0f766e", strokeColor: "#111111", strokeWidth: 3 },
+    });
+    const styleOf = (id: string) =>
+      useAppStore.getState().layers.find((item) => item.id === id)?.style;
+    assert.equal(styleOf(filled)?.fillColor, "#0f766e");
+    assert.equal(styleOf(filled)?.fillOpacity, 0.2);
+    assert.equal(styleOf(filled)?.strokeColor, "#0f766e", "the outline follows the fill");
+    assert.equal(styleOf(outlined)?.strokeColor, "#111111");
+    assert.equal(styleOf(outlined)?.strokeWidth, 3);
+    await assert.rejects(
+      api.addPMTilesLayer("Bad", archiveUrl, { style: "red" as never }),
+      /options.style must be an object/,
+    );
+  });
+
   it("rejects an archive it could not draw", async () => {
     const api = createAppAPI(undefined, fakeHost().host);
     serve(raster);

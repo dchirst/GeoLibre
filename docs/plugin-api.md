@@ -1163,6 +1163,7 @@ export interface GeoLibrePMTilesLayerOptions {
   sourceLayers?: string[]; // vector only; default: every layer in the archive's metadata
   visible?: boolean; // default true
   opacity?: number; // default 1
+  style?: Partial<LayerStyle>; // merged over the default style
   beforeLayerId?: string; // insert beneath this layer
   metadata?: Record<string, unknown>; // provenance merged into layer.metadata
   headers?: Record<string, string>; // sent with the archive's range requests; see below
@@ -1171,12 +1172,12 @@ export interface GeoLibrePMTilesLayerOptions {
 const layerId = await app.addPMTilesLayer?.(
   "Project boundary",
   "https://tiles.example.org/boundaries/site-42.pmtiles",
-  { sourceLayers: ["boundary"] },
+  { sourceLayers: ["boundary"], style: { fillColor: "#0f766e", fillOpacity: 0.2 } },
 );
 if (layerId) app.fitLayer?.(layerId);
 ```
 
-The URL must be absolute HTTP(S); a `pmtiles://` prefix is accepted and dropped. `sourceLayers` defaults to the `vector_layers` in the archive's metadata, and a vector archive whose metadata lists none needs them named. The call rejects when `name` is blank or not a string, the URL is not HTTP(S), the archive can't be read, `sourceLayers` names a layer the metadata doesn't list or is given for a raster archive, two of the source layers to draw share a style layer id (such as `a/b` and `a_2Fb`, so name only one of them), `opacity` is outside 0–1, `metadata` or `headers` is invalid (as for `addVectorTileLayer`), or another project opens while it reads the archive. The layer's `metadata.sourceKind` is `"pmtiles-url"`, and the same render-routing keys, plus `controlArchiveId`, are dropped from `options.metadata`. The ArcGIS renderer draws only MVT archives. It does not draw an MLT archive, though the call adds the layer.
+The URL must be absolute HTTP(S); a `pmtiles://` prefix is accepted and dropped. `style` is merged over GeoLibre's default style, and the outline takes `fillColor` unless `strokeColor` is set. It is the only way for a plugin to style a PMTiles layer, since `importLayerStyle` doesn't take one. `sourceLayers` defaults to the `vector_layers` in the archive's metadata, and a vector archive whose metadata lists none needs them named. The call rejects when `name` is blank or not a string, the URL is not HTTP(S), the archive can't be read, `sourceLayers` names a layer the metadata doesn't list or is given for a raster archive, two of the source layers to draw share a style layer id (such as `a/b` and `a_2Fb`, so name only one of them), `opacity` is outside 0–1, `style` is not an object, `metadata` or `headers` is invalid (as for `addVectorTileLayer`), or another project opens while it reads the archive. The layer's `metadata.sourceKind` is `"pmtiles-url"`, and the same render-routing keys, plus `controlArchiveId`, are dropped from `options.metadata`. The ArcGIS renderer draws only MVT archives. It does not draw an MLT archive, though the call adds the layer.
 
 ### Authenticated tile requests
 

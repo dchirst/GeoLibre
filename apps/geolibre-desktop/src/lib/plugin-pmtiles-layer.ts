@@ -52,7 +52,7 @@ function validateUrl(value: unknown): string {
  * @param name - The layer name shown in the Layers panel.
  * @param url - The archive's HTTP(S) URL.
  * @param options - The source layers to draw and the optional visibility,
- *   opacity, position, provenance metadata, and request headers.
+ *   opacity, style, position, provenance metadata, and request headers.
  * @returns The new layer's id.
  */
 export async function addPluginPMTilesLayer(
@@ -73,12 +73,19 @@ export async function addPluginPMTilesLayer(
     beforeLayerId,
     metadata: requestedMetadata,
     headers: requestedHeaders,
+    style,
   } = options ?? {};
   const requested =
     requestedSourceLayers === undefined
       ? undefined
       : validateSourceLayers(METHOD, requestedSourceLayers);
   validateOpacity(METHOD, opacity);
+  if (
+    style !== undefined &&
+    (typeof style !== "object" || style === null || Array.isArray(style))
+  ) {
+    throw new Error(`${METHOD}: options.style must be an object.`);
+  }
   const metadata = pluginLayerMetadata(METHOD, requestedMetadata);
   const headers =
     requestedHeaders === undefined ? null : validateRequestHeaders(METHOD, requestedHeaders);
@@ -140,6 +147,7 @@ export async function addPluginPMTilesLayer(
       sourceLayers,
       visible,
       opacity,
+      style,
     }),
     info,
   );
